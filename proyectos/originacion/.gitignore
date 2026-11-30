@@ -1,0 +1,5 @@
+# datos generados
+*.parquet
+*.csv
+__pycache__/
+.ipynb_checkpoints/

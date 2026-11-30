@@ -3,6 +3,7 @@ project:
   render:
     - index.qmd
     - recupero.qmd
+    - proyectos/originacion/notebook/originacion.ipynb
   output-dir: _site
   resources:
     - media/*
@@ -15,6 +16,8 @@ website:
         text: Inicio
       - href: recupero.qmd
         text: Seguimiento de recupero
+      - href: proyectos/originacion/notebook/originacion.ipynb
+        text: Modelo de originación
 
 format:
   html:

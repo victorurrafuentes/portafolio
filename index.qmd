@@ -20,8 +20,10 @@ Un Random Forest en BigQuery ML, con búsqueda aleatoria de hiperparámetros, qu
 :::
 
 ::: {.proyecto}
-### Scorecard de originación
-Comparación de un scorecard logístico con un modelo de gradient boosting sobre datos públicos. *En preparación.*
+### [Modelo de originación: del muestreo a la estrategia de aprobación](proyectos/originacion/notebook/originacion.ipynb)
+Ejemplo de la metodología con datos simulados: muestreo, inferencia de rechazados, selección de variables con sentido de negocio, modelos candidatos frente a una referencia de gradient boosting, scorecard en puntos y comparación de la estrategia de aprobación con la política vigente. Termina con el scorecard generado como SQL, verificado contra el notebook.
+
+[Ver código](https://github.com/victorurrafuentes/portafolio/tree/main/proyectos/originacion){.btn .btn-outline-primary .btn-sm}
 :::
 
 ## Proyectos personales
