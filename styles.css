@@ -41,3 +41,17 @@ table.dataTable thead th { color: #9e97bf; border-bottom: 1px solid var(--linea)
                                   color: var(--acento); font-size: 18px; z-index: 1; }
 }
 
+/* Estado y recomendacion */
+.tarjeta.estado.ok { border-left: 4px solid #3ecf8e; }
+.tarjeta.estado.aviso { border-left: 4px solid #f5b83d; }
+.tarjeta.estado.alerta { border-left: 4px solid #ef5b6b; }
+.panel { background: var(--superficie); border: 1px solid var(--linea); border-radius: 14px; padding: 14px 18px; margin: 16px 0; }
+.panel h3 { font-size: 16px; margin-top: 0; }
+.panel.recomendacion.aviso { border-left: 4px solid #f5b83d; }
+.panel.recomendacion.alerta { border-left: 4px solid #ef5b6b; }
+.recomendacion-titulo { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+ul.checks { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+ul.checks li { display: flex; gap: 10px; align-items: center; }
+.check-ok { color: #3ecf8e; font-weight: 700; } .check-mal { color: #ef5b6b; font-weight: 700; }
+img { max-width: 100%; border-radius: 14px; border: 1px solid var(--linea); }
+.dataTables_wrapper { margin-bottom: 14px; }
