@@ -165,30 +165,6 @@ tabla_metricas <- function(metricas) {
     barra("Gini", d$Gini)
 }
 
-tabla_resumen_periodos <- function(resumen) {
-  nombres <- c(ENTRENAMIENTO = "Entrenamiento (línea base)", VALIDACION = "Validación",
-               SEGUIMIENTO = "Seguimiento", MES = "Mes analizado")
-  signo <- function(x) paste0(ifelse(x >= 0, "+", "−"), formatC(abs(x) * 100, format = "f", digits = 1, decimal.mark = ","))
-
-  d <- resumen |>
-    dplyr::transmute(
-      Periodo = unname(nombres[periodo]),
-      Meses   = meses,
-      AUC     = auc,
-      Gini    = gini,
-      KS      = ks / 100,
-      `Gini vs. base (pts)` = ifelse(base, "—", signo(dif_gini))
-    )
-
-  DT::datatable(d, rownames = FALSE, class = "compact", options = opciones_tabla) |>
-    DT::formatPercentage(c("AUC", "Gini", "KS"), digits = 1, dec.mark = ",") |>
-    DT::formatStyle(
-      names(d), valueColumns = "Periodo", target = "row",
-      backgroundColor = DT::styleEqual("Entrenamiento (línea base)", "rgba(164,135,255,.22)"),
-      fontWeight = DT::styleEqual("Entrenamiento (línea base)", "700")
-    )
-}
-
 tabla_distribucion <- function(dist) {
   d <- dist |>
     dplyr::mutate(serie = ifelse(serie == "Periodo base", "base", "mes")) |>
@@ -203,4 +179,104 @@ tabla_distribucion <- function(dist) {
   DT::datatable(d, rownames = FALSE, class = "compact", options = opciones_tabla) |>
     DT::formatPercentage(c("% base", "% mes", "Tasa de pago base", "Tasa de pago mes"),
                          digits = 1, dec.mark = ",")
+}
+
+
+# ---- Alertas y decision ----------------------------------------------------
+
+# Umbral con coma decimal y al menos 2 decimales (0,10; 0,25; 0,005)
+fmt_umb <- function(x) format(x, nsmall = 2, decimal.mark = ",")
+
+clase_nivel <- function(n) c("ok", "aviso", "alerta")[n + 1L]
+
+# Aviso de mes incompleto en la pestana de pagos
+aviso_mes_incompleto <- function(etiqueta_mes, etiqueta_cierre, k, fraccion = NULL) {
+  texto <- if (k == 0) "es el mes del cierre" else paste0("cerró hace ", k, if (k == 1) " mes" else " meses")
+  htmltools::tags$div(
+    class = "aviso-incompleto",
+    htmltools::tags$span(class = "chip chip-aviso", "Mes incompleto"),
+    htmltools::tags$span(
+      paste0(etiqueta_mes, " ", texto, " y al cierre ", etiqueta_cierre,
+             " solo se conocen los pagos observados hasta ahora; el pago se mide a 90 días. ",
+             "Por eso las cifras son menores a las de un mes completo.")
+    )
+  )
+}
+
+tarjetas_alertas <- function(r, umb) {
+  e <- r$estado
+  rec <- texto_recomendacion(r, umb)
+  htmltools::tags$div(
+    class = "tarjetas",
+    htmltools::tags$div(
+      class = paste("tarjeta estado", clase_nivel(e$nivel)),
+      htmltools::tags$div(class = "tarjeta-etiqueta", "Estado del modelo"),
+      htmltools::tags$div(class = "tarjeta-valor", etiqueta_nivel(e$nivel)),
+      htmltools::tags$div(class = "tarjeta-detalle",
+        if (e$nivel == 0) "Dentro de los umbrales" else if (e$nivel == 1) "Hay señales tempranas de drift" else "Drift significativo")
+    ),
+    tarjeta("PSI máximo", format(round(e$psi_max, 3), decimal.mark = ","),
+            paste0("Variable ", e$variable, ". ", e$n_vars_aviso, " de 10 variables sobre ",
+                   fmt_umb(umb$psi$aviso), ".")),
+    tarjeta("Caída del Gini (3 meses)", fmt_pct(e$caida_gini),
+            paste0("Hasta M", sprintf("%02d", mes_completo(e$m, umb)), ", frente a la base."))
+  )
+}
+
+bloque_recomendacion <- function(r, umb) {
+  rec <- texto_recomendacion(r, umb)
+  htmltools::tags$div(
+    class = paste("panel recomendacion", clase_nivel(r$estado$nivel)),
+    htmltools::tags$h3("Recomendación de reentrenamiento"),
+    htmltools::tags$div(class = "recomendacion-titulo", rec$titulo),
+    htmltools::tags$p(class = "nota", rec$porque)
+  )
+}
+
+tabla_checks <- function(calidad) {
+  filas <- Map(function(nombre, ok) {
+    htmltools::tags$li(htmltools::tags$span(class = if (ok) "check-ok" else "check-mal", if (ok) "✓" else "✗"), nombre)
+  }, calidad$filas$check, calidad$filas$ok)
+  htmltools::tags$div(
+    class = "panel",
+    htmltools::tags$h3(paste0("Data quality checks: ", sum(calidad$filas$ok), " de ", nrow(calidad$filas), " pasan")),
+    htmltools::tags$ul(class = "checks", unname(filas))
+  )
+}
+
+tabla_reglas <- function(umb, resaltar = NULL) {
+  f <- fmt_umb
+  d <- data.frame(
+    Regla = c("PSI máximo entre variables", "Caída del Gini, promedio de 3 meses", "Alertas seguidas",
+              "Mejora mínima del challenger", "PSI máximo del challenger"),
+    Valor = c(paste0("Aviso desde ", f(umb$psi$aviso), "; alerta desde ", f(umb$psi$alerta)),
+              paste0("Aviso desde ", format(umb$gini$aviso * 100), " %; alerta desde ", format(umb$gini$alerta * 100), " %"),
+              paste0(umb$politica$meses_alerta_seguidos, " meses seguidos"),
+              paste0("+", f(umb$politica$mejora_minima_gini), " de Gini"),
+              paste0("Menor a ", f(umb$politica$psi_maximo_challenger))),
+    `Cuándo se conoce` = c("Al cierre del mes", paste0("Con ", umb$gini$rezago_meses, " meses de rezago"),
+                           "Al cierre del mes", paste0("Con ", umb$gini$rezago_meses, " meses de rezago"),
+                           "Al cierre del mes"),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+  DT::datatable(d, rownames = FALSE, class = "compact", options = opciones_tabla)
+}
+
+tabla_challengers <- function(ev, gini_champion, psi_champion) {
+  d <- data.frame(
+    Modelo = c("Champion v1", paste("Challenger", ev$id)),
+    Variables = c(10L, ev$n_variables),
+    `Gini (últimos 2 meses)` = c(gini_champion, ev$gini),
+    `PSI máximo` = c(psi_champion, ev$psi_max),
+    Regla = c("En uso", ifelse(ev$cumple, "Cumple",
+                               ifelse(!ev$ok_gini, "No mejora el Gini", "PSI sobre el límite"))),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+  DT::datatable(d, rownames = FALSE, class = "compact", options = opciones_tabla) |>
+    DT::formatPercentage("Gini (últimos 2 meses)", digits = 1, dec.mark = ",") |>
+    DT::formatRound("PSI máximo", digits = 3, dec.mark = ",")
+}
+
+tabla_registro <- function(registro) {
+  DT::datatable(registro, rownames = FALSE, class = "compact", options = opciones_tabla)
 }

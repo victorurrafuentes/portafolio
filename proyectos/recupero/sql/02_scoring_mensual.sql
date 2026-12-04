@@ -14,6 +14,11 @@
 
 DECLARE mes_scoring INT64 DEFAULT 16;  -- mes a puntuar
 
+-- Version del modelo en uso: la del champion vigente en el registro (ver 05_model_registry.sql)
+DECLARE version_modelo STRING DEFAULT (
+  SELECT version FROM `proyecto-demo.recupero_demo.model_registry` WHERE estado = 'champion'
+);
+
 
 -- ----------------------------------------------------------------------------
 -- 1. Validacion previa: el mes a puntuar debe existir en la tabla de entrada
@@ -36,7 +41,9 @@ CREATE TABLE IF NOT EXISTS `proyecto-demo.recupero_demo.scoring_mensual` (
   prob_pago_90d      FLOAT64 OPTIONS (description = 'Probabilidad de pago a 90 dias'),
   monto_castigado    FLOAT64 OPTIONS (description = 'Deuda castigada de la cuenta'),
   veintil_prob       INT64   OPTIONS (description = 'Veintil de probabilidad (20 = mayor)'),
-  veintil_probdeuda  INT64   OPTIONS (description = 'Veintil de probabilidad x deuda (20 = mayor)')
+  veintil_probdeuda  INT64   OPTIONS (description = 'Veintil de probabilidad x deuda (20 = mayor)'),
+  model_version      STRING  OPTIONS (description = 'Version del modelo que genero el score'),
+  computed_at        TIMESTAMP OPTIONS (description = 'Momento en que se calculo la fila')
 )
 PARTITION BY RANGE_BUCKET(mes_idx, GENERATE_ARRAY(1, 121, 1))
 CLUSTER BY tramo, veintil_prob
@@ -55,7 +62,8 @@ BEGIN
   WHERE mes_idx = mes_scoring;
 
   INSERT INTO `proyecto-demo.recupero_demo.scoring_mensual`
-    (id_cuenta, mes_idx, tramo, prob_pago_90d, monto_castigado, veintil_prob, veintil_probdeuda)
+    (id_cuenta, mes_idx, tramo, prob_pago_90d, monto_castigado, veintil_prob, veintil_probdeuda,
+     model_version, computed_at)
   WITH predicciones AS (
     SELECT
       id_cuenta,
@@ -90,7 +98,9 @@ BEGIN
     ROUND(prob_pago_90d, 6)                                      AS prob_pago_90d,
     monto_castigado,
     NTILE(20) OVER (ORDER BY prob_pago_90d)                      AS veintil_prob,
-    NTILE(20) OVER (ORDER BY prob_pago_90d * monto_castigado)    AS veintil_probdeuda
+    NTILE(20) OVER (ORDER BY prob_pago_90d * monto_castigado)    AS veintil_probdeuda,
+    version_modelo                                               AS model_version,
+    CURRENT_TIMESTAMP()                                          AS computed_at
   FROM predicciones;
 
   COMMIT TRANSACTION;
@@ -108,7 +118,8 @@ SELECT
   mes_idx,
   COUNT(*)                         AS cuentas,
   ROUND(AVG(prob_pago_90d), 4)     AS prob_media,
-  COUNT(DISTINCT veintil_prob)     AS veintiles
+  COUNT(DISTINCT veintil_prob)     AS veintiles,
+  ANY_VALUE(model_version)         AS model_version
 FROM `proyecto-demo.recupero_demo.scoring_mensual`
 WHERE mes_idx = mes_scoring
 GROUP BY mes_idx;

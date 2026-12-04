@@ -54,6 +54,15 @@ grafico_monto_recuperado <- function(base, mes_df, etiqueta_mes) {
 
 grafico_evolucion <- function(totales, monto_base) {
   sep <- separadores_periodo()
+  incompletos <- if ("incompleto" %in% names(totales)) totales[totales$incompleto, ] else totales[0, ]
+  if (nrow(incompletos) > 0) {
+    sep$shapes <- c(sep$shapes, list(list(
+      type = "rect", x0 = min(incompletos$mes_idx) - 0.5, x1 = max(incompletos$mes_idx) + 0.5,
+      y0 = 0, y1 = 1, yref = "paper", fillcolor = "rgba(245,184,61,.10)", line = list(width = 0), layer = "below")))
+    sep$annotations <- c(sep$annotations, list(list(
+      x = max(incompletos$mes_idx) + 0.4, y = 1, yref = "paper", text = "Meses incompletos", showarrow = FALSE,
+      xanchor = "right", yanchor = "bottom", font = list(size = 11, color = PAL$ambar))))
+  }
   plotly::plot_ly(
     totales, x = ~mes_idx, y = ~monto_recuperado / 1e6, type = "scatter", mode = "lines+markers",
     name = "Monto recuperado", line = list(color = PAL$acento, width = 2.8),
@@ -103,9 +112,9 @@ grafico_roc <- function(roc_base, roc_mes, etiqueta_mes) {
       line = list(color = PAL$linea, width = 1.5, dash = "dash")
     ) |>
     plotly::add_lines(
-      data = roc_base, x = ~fpr, y = ~tpr, name = "Línea base (entrenamiento)",
+      data = roc_base, x = ~fpr, y = ~tpr, name = "Periodo base",
       line = list(color = PAL$base, width = 2.5, dash = "dot"),
-      hovertemplate = "FPR %{x:.1%} · TPR %{y:.1%}<extra>Línea base</extra>"
+      hovertemplate = "FPR %{x:.1%} · TPR %{y:.1%}<extra>Periodo base</extra>"
     ) |>
     plotly::add_lines(
       data = roc_mes, x = ~fpr, y = ~tpr, name = etiqueta_mes,
@@ -126,9 +135,9 @@ grafico_gini_mensual <- function(metricas, gini_base) {
     hovertemplate = "%{text}: %{y:.1%}<extra></extra>"
   ) |>
     plotly::add_lines(
-      x = range(metricas$mes_idx), y = c(gini_base, gini_base), name = "Línea base (entrenamiento)",
+      x = range(metricas$mes_idx), y = c(gini_base, gini_base), name = "Promedio periodo base",
       line = list(color = PAL$base, width = 2, dash = "dash"),
-      hovertemplate = "Línea base: %{y:.1%}<extra></extra>", inherit = FALSE
+      hovertemplate = "Promedio base: %{y:.1%}<extra></extra>", inherit = FALSE
     ) |>
     tema_plotly(
       "Gini por mes", NULL, "Gini",
@@ -137,4 +146,29 @@ grafico_gini_mensual <- function(metricas, gini_base) {
       yaxis_extra = list(tickformat = ".0%"),
       shapes = sep$shapes, annotations = sep$annotations
     )
+}
+
+
+# PSI maximo por mes con las zonas de aviso y alerta
+grafico_psi_max <- function(psi, umb) {
+  d <- psi |>
+    dplyr::group_by(mes_idx, mes_label) |>
+    dplyr::slice_max(psi, n = 1, with_ties = FALSE) |>
+    dplyr::ungroup()
+  tope <- max(0.4, max(d$psi) * 1.1)
+  zonas <- list(
+    list(type = "rect", x0 = 0, x1 = 1, xref = "paper", y0 = umb$psi$aviso, y1 = umb$psi$alerta,
+         fillcolor = "rgba(245,184,61,.10)", line = list(width = 0), layer = "below"),
+    list(type = "rect", x0 = 0, x1 = 1, xref = "paper", y0 = umb$psi$alerta, y1 = tope,
+         fillcolor = "rgba(239,91,107,.12)", line = list(width = 0), layer = "below")
+  )
+  plotly::plot_ly(
+    d, x = ~mes_idx, y = ~psi, type = "scatter", mode = "lines+markers", name = "PSI máximo",
+    line = list(color = PAL$acento, width = 2.8), marker = list(color = PAL$acento, size = 7),
+    text = ~paste0(as.character(mes_label), " · ", variable),
+    hovertemplate = "%{text}: %{y:.3f}<extra></extra>"
+  ) |>
+    tema_plotly("PSI máximo entre variables", NULL, "PSI",
+                xaxis_extra = list(tickmode = "array", tickvals = d$mes_idx, ticktext = as.character(d$mes_label)),
+                yaxis_extra = list(range = c(0, tope)), shapes = zonas)
 }

@@ -1,0 +1,30 @@
+# Umbrales y parametros de las reglas de estado y recomendacion.
+# Es el unico lugar donde viven: el codigo (R/reglas.R), las pruebas y docs/reglas_de_estado.md
+# se leen contra este archivo. Para cambiar una regla se cambia aqui.
+
+psi:
+  aviso: 0.10          # PSI maximo entre variables desde el cual el estado es "Aviso"
+  alerta: 0.25         # ... desde el cual es "Alerta"
+  piso: 0.0001         # piso de proporcion al calcular el PSI (evita log(0))
+
+gini:
+  aviso: 0.08          # caida relativa del Gini (promedio de 3 meses) frente a la base, desde "Aviso"
+  alerta: 0.15         # ... desde "Alerta"
+  ventana_meses: 3     # meses del promedio movil
+  rezago_meses: 3      # el Gini solo se conoce con 90 dias completos: al cierre m, el ultimo mes completo es m - 3
+
+politica:
+  meses_alerta_seguidos: 2   # alertas consecutivas necesarias para recomendar reentrenar
+  primer_mes_seguimiento: 16 # las alertas consecutivas se cuentan desde este mes
+  mejora_minima_gini: 0.005  # un challenger debe superar al champion en al menos esto (Gini en me-1 y me)
+  psi_maximo_challenger: 0.10
+
+calidad_datos:
+  volumen_tolerancia: 0.10      # variacion maxima del numero de cuentas frente al primer mes
+  bins_sin_historia_max: 0.01   # proporcion maxima de cuentas en bins que no existian en el periodo base
+
+challengers:
+  A: {descripcion: "Mismas 10 variables, ventana reciente", excluir: [], ventana: reciente}
+  B: {descripcion: "Sin ext_02 ni ext_03, misma ventana", excluir: [ext_02, ext_03], ventana: [1, 12]}
+  C: {descripcion: "Sin ext_02, ext_03 ni mor_01, ventana reciente", excluir: [ext_02, ext_03, mor_01], ventana: reciente}
+# ventana "reciente" = meses (me - 13) a (me - 2), donde me es el ultimo mes con 90 dias completos

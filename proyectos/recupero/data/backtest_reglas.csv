@@ -1,0 +1,10 @@
+mes_idx,periodo,psi_max,variable,n_vars_sobre_aviso,caida_gini,estado,alertas_seguidas,recomendacion,calidad_ok
+13,VALIDACION,6e-4,mor_01,0,0.01,Estable,0,ok,TRUE
+14,VALIDACION,4e-4,ext_01,0,0.0045,Estable,0,ok,TRUE
+15,VALIDACION,5e-4,pag_03,0,-0.001,Estable,0,ok,TRUE
+16,SEGUIMIENTO,0.0071,ext_03,0,-0.0111,Estable,0,ok,TRUE
+17,SEGUIMIENTO,0.0352,ext_03,0,-0.0085,Estable,0,ok,TRUE
+18,SEGUIMIENTO,0.0922,ext_03,0,-0.005,Estable,0,ok,TRUE
+19,SEGUIMIENTO,0.1671,ext_03,3,0.0037,Aviso,0,aviso,TRUE
+20,SEGUIMIENTO,0.2762,ext_03,3,0.0258,Alerta,1,primera,TRUE
+21,SEGUIMIENTO,0.3898,ext_03,3,0.0443,Alerta,2,sin,TRUE

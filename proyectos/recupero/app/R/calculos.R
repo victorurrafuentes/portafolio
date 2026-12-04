@@ -12,9 +12,11 @@ leer_datos <- function(carpeta = "data") {
   }
 
   datos <- list(
-    pagos  = leer("seguimiento_pagos.csv"),
-    estab  = leer("seguimiento_estabilidad.csv"),
-    modelo = leer("seguimiento_modelo.csv")
+    pagos         = leer("seguimiento_pagos.csv"),
+    pagos_parcial = leer("seguimiento_pagos_parcial.csv"),
+    estab         = leer("seguimiento_estabilidad.csv"),
+    modelo        = leer("seguimiento_modelo.csv"),
+    challengers   = leer("seguimiento_challengers.csv")
   )
 
   # Etiquetas de mes ordenadas cronologicamente
@@ -24,16 +26,33 @@ leer_datos <- function(carpeta = "data") {
     dplyr::pull(mes_label)
 
   datos |>
-    lapply(function(df) dplyr::mutate(df, mes_label = factor(mes_label, levels = etiquetas)))
+    lapply(function(df) {
+      if ("mes_label" %in% names(df)) dplyr::mutate(df, mes_label = factor(mes_label, levels = etiquetas)) else df
+    })
 }
 
 # ---- Pagos y recupero --------------------------------------------------
+
+# Pagos tal como se conocen al cierre `cierre`: el pago se mide a 90 dias, asi que los
+# ultimos meses estan incompletos. Para esos meses se usa lo observado k meses despues
+# del cierre (k = cierre - mes); los demas usan los 90 dias completos.
+pagos_al_cierre <- function(pagos, parcial, cierre, rezago = 3) {
+  comunes <- names(pagos)
+  completos <- pagos |>
+    dplyr::filter(mes_idx <= cierre - rezago) |>
+    dplyr::mutate(incompleto = FALSE, meses_desde_cierre = NA_integer_)
+  incompletos <- parcial |>
+    dplyr::filter(mes_idx <= cierre, mes_idx > cierre - rezago, meses_desde_cierre == cierre - mes_idx) |>
+    dplyr::select(dplyr::all_of(c(comunes, "meses_desde_cierre"))) |>
+    dplyr::mutate(incompleto = TRUE)
+  dplyr::bind_rows(completos, incompletos)
+}
 
 # Agrega la tabla de pagos para una base de veintil y un conjunto de tramos
 agregar_pagos <- function(pagos, base, tramos) {
   pagos |>
     dplyr::filter(base_veintil == base, tramo %in% tramos) |>
-    dplyr::group_by(mes_idx, mes_label, periodo, veintil) |>
+    dplyr::group_by(mes_idx, mes_label, periodo, dplyr::across(dplyr::any_of("incompleto")), veintil) |>
     dplyr::summarise(
       dplyr::across(c(total, pagadores, deuda_total, monto_recuperado), sum),
       .groups = "drop"
@@ -59,7 +78,7 @@ linea_base_veintil <- function(agregado) {
 # Totales por mes (todos los veintiles juntos)
 totales_mensuales <- function(agregado) {
   agregado |>
-    dplyr::group_by(mes_idx, mes_label, periodo) |>
+    dplyr::group_by(mes_idx, mes_label, periodo, dplyr::across(dplyr::any_of("incompleto"))) |>
     dplyr::summarise(
       dplyr::across(c(total, pagadores, deuda_total, monto_recuperado), sum),
       .groups = "drop"
@@ -197,36 +216,4 @@ agregado_base_modelo <- function(modelo) {
     dplyr::filter(periodo == "ENTRENAMIENTO") |>
     dplyr::group_by(veintil_prob) |>
     dplyr::summarise(total = sum(total), pagadores = sum(pagadores), .groups = "drop")
-}
-
-# Resumen del poder del modelo por periodo, con los meses de cada periodo agrupados.
-# Si se indica un mes, se agrega una fila con ese mes (periodo = "MES").
-resumen_periodos <- function(modelo, mes_elegido = NULL) {
-  fila <- function(df, periodo, base = FALSE) {
-    etiquetas <- as.character(df$mes_label[order(df$mes_idx)])
-    primero <- etiquetas[1]
-    ultimo  <- etiquetas[length(etiquetas)]
-    agregado <- df |>
-      dplyr::group_by(veintil_prob) |>
-      dplyr::summarise(total = sum(total), pagadores = sum(pagadores), .groups = "drop")
-    dplyr::bind_cols(
-      tibble::tibble(
-        periodo = periodo,
-        meses   = if (primero == ultimo) primero else paste0(primero, " a ", ultimo),
-        base    = base
-      ),
-      metricas_roc(curva_roc(agregado))
-    )
-  }
-
-  filas <- lapply(c("ENTRENAMIENTO", "VALIDACION", "SEGUIMIENTO"), function(p) {
-    fila(dplyr::filter(modelo, periodo == p), p, base = (p == "ENTRENAMIENTO"))
-  })
-  if (!is.null(mes_elegido)) {
-    filas <- c(filas, list(fila(dplyr::filter(modelo, mes_label == mes_elegido), "MES")))
-  }
-
-  tabla <- dplyr::bind_rows(filas)
-  tabla$dif_gini <- tabla$gini - tabla$gini[tabla$base]
-  tabla
 }
