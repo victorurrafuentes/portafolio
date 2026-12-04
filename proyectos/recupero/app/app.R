@@ -253,8 +253,8 @@ server <- function(input, output, session) {
     grafico_roc(roc_base, roc_mes, input$mes_modelo)
   })
 
-  gini_base <- metricas_mensual |> filter(periodo == "ENTRENAMIENTO") |> summarise(g = mean(gini)) |> pull(g)
-  output$graf_gini      <- renderPlotly(grafico_gini_mensual(metricas_completas(), gini_base))
+  gini_ref <- metricas_mensual |> filter(periodo == "ENTRENAMIENTO") |> summarise(g = mean(gini)) |> pull(g)
+  output$graf_gini      <- renderPlotly(grafico_gini_mensual(metricas_completas(), gini_ref))
   output$tabla_metricas <- renderDT(tabla_metricas(metricas_completas()))
   output$tabla_iv       <- renderDT(tabla_iv(iv_ks))
   output$tabla_ks       <- renderDT(tabla_ks_variable(iv_ks))
@@ -267,7 +267,7 @@ server <- function(input, output, session) {
   output$bloque_checks        <- renderUI(tabla_checks(evaluacion()$calidad))
   output$tabla_reglas         <- renderDT(tabla_reglas(umb))
   output$graf_psi_max         <- renderPlotly(grafico_psi_max(psi_hasta_cierre(), umb))
-  output$graf_gini_alertas    <- renderPlotly(grafico_gini_mensual(metricas_completas(), gini_base))
+  output$graf_gini_alertas    <- renderPlotly(grafico_gini_mensual(metricas_completas(), gini_ref))
 
   # Registro de versiones: se reinicia al cambiar de cierre
   registro_inicial <- function() {
@@ -333,8 +333,8 @@ server <- function(input, output, session) {
       title = paste0("Aprobar Challenger ", input$chal_sel),
       p(paste0("Esto es una demo: no cambia nada real. ¿Registrar a Challenger ", input$chal_sel, " como champion desde ", input$cierre, "?")),
       if (length(inc) > 0) p(class = "msg-excepcion",
-                             "Excepción: no cumple todas las reglas. Quedaría registrado como aprobación manual: ",
-                             paste(inc, collapse = "; "), "."),
+                             paste0("Excepción: no cumple todas las reglas. Quedaría registrado como aprobación manual: ",
+                                    paste(inc, collapse = "; "), ".")),
       footer = tagList(modalButton("Cancelar"),
                        actionButton("confirmar", if (length(inc) > 0) "Confirmar con excepción" else "Confirmar cambio",
                                     class = "btn-aprobar")),

@@ -8,7 +8,7 @@ Sitio personal con proyectos de modelamiento de riesgo, hecho con [Quarto](https
 
 | Proyecto | Qué muestra |
 |---|---|
-| [Seguimiento de recupero de cartera castigada](proyectos/recupero/) | Modelo de probabilidad de pago a 90 días en BigQuery ML y panel de monitoreo mensual en R Shiny, con un reporte que se genera desde los datos. |
+| [Seguimiento de recupero de cartera castigada](proyectos/recupero/) | Modelo de probabilidad de pago a 90 días en BigQuery ML, monitoreo mensual y control de cambios (reglas de alerta, challengers, registro de versiones) con un panel en R Shiny y un reporte generado desde los datos. |
 
 ## Estructura
 

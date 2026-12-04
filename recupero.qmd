@@ -6,14 +6,14 @@ format:
     code-links:
       - text: Código del proyecto
         icon: github
-        href: https://github.com/victorurrafuentes/portafolio-riesgo/tree/main/proyectos/recupero
-      - text: Cálculos del panel (R)
+        href: https://github.com/victorurrafuentes/portafolio/tree/main/proyectos/recupero
+      - text: Reglas de estado (R)
         icon: file-earmark-code
-        href: https://github.com/victorurrafuentes/portafolio-riesgo/blob/main/proyectos/recupero/app/R/calculos.R
-      - text: Modelo y scoring (SQL)
+        href: https://github.com/victorurrafuentes/portafolio/blob/main/proyectos/recupero/app/R/reglas.R
+      - text: Modelo, scoring y gobierno (SQL)
         icon: database
-        href: https://github.com/victorurrafuentes/portafolio-riesgo/tree/main/proyectos/recupero/sql
-subtitle: "Reporte mensual generado con datos simulados"
+        href: https://github.com/victorurrafuentes/portafolio/tree/main/proyectos/recupero/sql
+subtitle: "Monitoreo del modelo y control de cambios, con datos simulados"
 execute:
   echo: false
   warning: false
@@ -25,70 +25,140 @@ execute:
 library(dplyr); library(plotly); library(DT)
 for (f in list.files("proyectos/recupero/app/R", pattern = "\\.R$", full.names = TRUE)) source(f, encoding = "UTF-8")
 
-# Mes del reporte: se elige al generar (REPORTE_MES=M20 quarto render recupero.qmd)
-mes <- Sys.getenv("REPORTE_MES", "M21")
-datos <- leer_datos("proyectos/recupero/data")
-stopifnot(mes %in% levels(datos$pagos$mes_label))
+# Cierre del reporte: se elige al generar (REPORTE_MES=M20 quarto render recupero.qmd)
+cierre <- Sys.getenv("REPORTE_MES", "M21")
+datos  <- leer_datos("proyectos/recupero/data")
+umb    <- cargar_umbrales("proyectos/recupero/app/config/umbrales.yml")
+stopifnot(cierre %in% levels(datos$pagos$mes_label))
+m  <- as.integer(sub("^M", "", cierre))
+stopifnot(m >= umb$politica$primer_mes_seguimiento)
+ok <- mes_completo(m, umb)                      # ultimo mes con 90 dias completos
+mes_ok <- sprintf("M%02d", ok)
 
-agregado <- agregar_pagos(datos$pagos, "PROB", c("RECIENTE", "ANTIGUO"))
-base_v   <- linea_base_veintil(agregado)
-totales  <- totales_mensuales(agregado)
-cmp      <- comparar_con_base(totales, mes)
 psi      <- psi_por_mes(datos$estab)
 metricas <- metricas_por_mes(datos$modelo)
-roc_base <- curva_roc(agregado_base_modelo(datos$modelo))
-roc_mes  <- datos$modelo |> filter(mes_label == mes) |> curva_roc()
+r        <- evaluar_cierre(datos, psi, metricas, m, umb)
 
-periodo_mes <- totales$periodo[totales$mes_label == mes]
-gini_mes  <- metricas$gini[metricas$mes_label == mes]
-gini_base <- mean(metricas$gini[metricas$periodo == "ENTRENAMIENTO"])
-psi_mes   <- psi |> filter(mes_label == mes)
-rojas     <- psi_mes$variable[psi_mes$psi > 0.25]
-ambar     <- psi_mes$variable[psi_mes$psi > 0.10 & psi_mes$psi <= 0.25]
-lista <- function(x) if (length(x) == 0) "ninguna" else paste(x, collapse = ", ")
+pagos_c  <- pagos_al_cierre(datos$pagos, datos$pagos_parcial, m, umb$gini$rezago_meses)
+agregado <- agregar_pagos(pagos_c, "PROB", c("RECIENTE", "ANTIGUO"))
+base_v   <- linea_base_veintil(agregado)
+totales  <- totales_mensuales(agregado)
+cmp      <- comparar_con_base(totales, mes_ok)
+
+psi_hasta     <- filter(psi, mes_idx <= m)
+metricas_comp <- filter(metricas, mes_idx <= ok)
+gini_ref      <- mean(metricas$gini[metricas$periodo == "ENTRENAMIENTO"])
+roc_base <- curva_roc(agregado_base_modelo(datos$modelo))
+roc_mes  <- datos$modelo |> filter(mes_label == mes_ok) |> curva_roc()
+
+# Estado de cada cierre del seguimiento hasta el actual
+cierres <- seq.int(umb$politica$primer_mes_seguimiento, m)
+historia <- bind_rows(lapply(cierres, function(i) {
+  x <- evaluar_cierre(datos, psi, metricas, i, umb)
+  tibble::tibble(Cierre = sprintf("M%02d", i), `PSI máximo` = x$estado$psi_max, Variable = x$estado$variable,
+                 `Caída del Gini` = x$estado$caida_gini, Estado = etiqueta_nivel(x$estado$nivel),
+                 Recomendación = texto_recomendacion(x, umb)$titulo)
+}))
 ```
 
 <span class="etiqueta">Datos simulados</span>
 
-Este reporte compara **`r mes`** (`r tolower(periodo_mes)`) con el periodo base de entrenamiento. Se genera con un comando; para otro mes basta cambiar `REPORTE_MES`.
+Un modelo en producción se vigila y se cambia con reglas explícitas. Este reporte muestra cómo se haría para un modelo de probabilidad de pago a 90 días de cartera castigada: qué se mide, cuándo se conoce cada cosa, cuándo se recomienda reentrenar y cómo queda registrada la decisión. Está generado al cierre **`r cierre`**; para otro cierre basta cambiar `REPORTE_MES`.
 
-## Resumen
+## Resumen al cierre `r cierre`
 
 ```{r}
-htmltools::HTML(as.character(tarjetas_pagos(cmp, mes)))
+htmltools::HTML(as.character(tarjetas_alertas(r, umb)))
 ```
 
-- **Recupero:** el monto recuperado fue `r fmt_pct(cmp$razon_monto)` del promedio mensual base y la tasa de pago, `r fmt_pct(cmp$razon_pago)`.
-- **Estabilidad:** variables con PSI sobre 0,25: **`r lista(rojas)`**. Entre 0,10 y 0,25: `r lista(ambar)`.
-- **Poder del modelo:** Gini de `r fmt_pct(gini_mes)` contra `r fmt_pct(gini_base)` del periodo base (`r sub(".", ",", sprintf("%+.1f", (gini_mes - gini_base) * 100), fixed = TRUE)` puntos).
+```{r}
+htmltools::HTML(as.character(bloque_recomendacion(r, umb)))
+```
+
+El PSI se conoce al cierre, pero el pago se mide a 90 días: el Gini y los pagos completos llegan con 3 meses de rezago. Por eso al cierre `r cierre` el último mes con indicadores completos es **`r mes_ok`**.
+
+## Cómo evolucionó el estado
+
+```{r}
+DT::datatable(historia, rownames = FALSE, class = "compact",
+              options = list(dom = "t", paging = FALSE, ordering = FALSE, scrollX = TRUE)) |>
+  DT::formatRound("PSI máximo", digits = 3, dec.mark = ",") |>
+  DT::formatPercentage("Caída del Gini", digits = 1, dec.mark = ",") |>
+  DT::formatStyle("Estado",
+                  backgroundColor = DT::styleEqual(c("Estable", "Aviso", "Alerta"),
+                                                   c("rgba(62,207,142,.18)", "rgba(245,184,61,.20)", "rgba(239,91,107,.26)")),
+                  fontWeight = "600")
+```
+
+```{r}
+grafico_psi_max(psi_hasta, umb)
+```
 
 ## Pagos y recupero
 
 ```{r}
-grafico_tasa_pago(base_v, filter(agregado, mes_label == mes), mes)
+htmltools::HTML(as.character(tarjetas_pagos(cmp, mes_ok)))
 ```
+
+Las tarjetas comparan el último mes completo (`r mes_ok`) con el promedio mensual del periodo de entrenamiento. Los meses posteriores se muestran con lo observado hasta el cierre, que es menos de lo que terminarán pagando.
 
 ```{r}
 monto_base <- totales |> filter(periodo == "ENTRENAMIENTO") |> summarise(m = mean(monto_recuperado)) |> pull(m)
 grafico_evolucion(totales, monto_base)
 ```
 
+```{r}
+grafico_tasa_pago(base_v, filter(agregado, mes_label == mes_ok), mes_ok)
+```
+
 ## Estabilidad de variables
 
-PSI por variable y mes. Verde bajo 0,10; ámbar hasta 0,25; rojo sobre 0,25.
+PSI por variable y mes, disponible apenas se puntúa el mes. Verde bajo 0,10; ámbar hasta 0,25; rojo desde 0,25.
 
 ```{r}
-tabla_psi(psi)
+tabla_psi(psi_hasta)
 ```
 
 ## Poder del modelo
 
+Solo meses con 90 días completos.
+
 ```{r}
 #| layout-ncol: 2
-grafico_roc(roc_base, roc_mes, mes)
-grafico_gini_mensual(metricas, gini_base)
+grafico_roc(roc_base, roc_mes, mes_ok)
+grafico_gini_mensual(metricas_comp, gini_ref)
 ```
 
+## Decisión: reentrenar o cambiar de modelo
+
+```{r}
+if (is.null(r$challengers)) {
+  htmltools::HTML("<p class='nota'>Con el modelo estable no hay challengers que comparar: se evalúan cuando el estado pasa a aviso o alerta.</p>")
+} else {
+  tabla_challengers(r$challengers, attr(r$challengers, "gini_champion"), r$estado$psi_max)
+}
+```
+
+La regla recomienda un challenger solo si el modelo lleva `r umb$politica$meses_alerta_seguidos` meses seguidos en alerta, el challenger supera al champion en al menos `r fmt_umb(umb$politica$mejora_minima_gini)` de Gini y su PSI máximo es menor a `r fmt_umb(umb$politica$psi_maximo_challenger)`. Los umbrales están en un solo archivo de configuración y las reglas completas se explican en [`docs/reglas_de_estado.md`](https://github.com/victorurrafuentes/portafolio/blob/main/proyectos/recupero/docs/reglas_de_estado.md).
+
+```{r}
+htmltools::HTML(as.character(tabla_checks(r$calidad)))
+```
+
+La recomendación no decide sola. En el panel se puede aprobar un challenger aunque no cumpla las reglas: el panel muestra en rojo cuáles incumple y la versión queda en el registro como aprobación con excepción.
+
+## El panel y su control de cambios
+
+El panel interactivo es una app de R Shiny: permite elegir el cierre, ver qué se conoce en cada momento y simular la aprobación de un cambio de modelo. Corre de forma local con los datos simulados del repositorio.
+
+![Panel de seguimiento: cierre M21, alertas y aprobación de un challenger con excepción](media/panel_recupero.gif)
+
+Lo que sostiene el flujo, y que está en el repositorio:
+
+- **Datos reproducibles:** un simulador con semilla genera las tablas; las mismas cifras salen siempre.
+- **Reglas como código:** funciones puras con pruebas y un backtest de la regla sobre los meses de validación y seguimiento.
+- **Gobierno en SQL:** data quality checks antes de puntuar, monitoreo con `model_version` y registro de versiones.
+
 ::: {.nota}
-Todos los datos de este reporte son simulados. El código de cálculo está en `proyectos/recupero/app/R/calculos.R`.
+Todos los datos de este reporte son simulados. Los umbrales son razonables pero no están calibrados contra ninguna cartera real.
 :::
