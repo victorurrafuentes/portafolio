@@ -148,6 +148,8 @@ ui <- fluidPage(
         div(class = "panel", plotlyOutput("graf_roc", height = "360px")),
         div(class = "panel", plotlyOutput("graf_gini", height = "360px"))
       ),
+      div(class = "panel", h3("Resumen por periodo"), DTOutput("tabla_periodos"),
+          p(class = "nota", "Métricas con todas las cuentas de cada periodo. La fila resaltada es la línea base.")),
       div(class = "panel", h3("Métricas por mes"), DTOutput("tabla_metricas")),
       div(
         class = "rejilla-2",
@@ -255,6 +257,11 @@ server <- function(input, output, session) {
 
   gini_ref <- metricas_mensual |> filter(periodo == "ENTRENAMIENTO") |> summarise(g = mean(gini)) |> pull(g)
   output$graf_gini      <- renderPlotly(grafico_gini_mensual(metricas_completas(), gini_ref))
+  output$tabla_periodos <- renderDT({
+    req(num_mes(input$mes_modelo) <= mes_ok())
+    # Solo meses con 90 dias completos: el periodo de seguimiento llega hasta el ultimo mes completo
+    tabla_resumen_periodos(resumen_periodos(filter(datos$modelo, mes_idx <= mes_ok()), input$mes_modelo))
+  })
   output$tabla_metricas <- renderDT(tabla_metricas(metricas_completas()))
   output$tabla_iv       <- renderDT(tabla_iv(iv_ks))
   output$tabla_ks       <- renderDT(tabla_ks_variable(iv_ks))
